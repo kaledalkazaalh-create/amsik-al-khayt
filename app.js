@@ -1,13 +1,13 @@
 "use strict";
 
 (() => {
-  const {fields, answers, title, institution, cardInstitution, cardUrl, copy} = ThreadData;
+  const {fields, answers, preference, title, institution, cardInstitution, cardUrl, copy} = ThreadData;
   const {items, byId, order, validOrder, validRating, score} = ThreadScoring;
   const game = document.querySelector("#game");
   const announcement = document.querySelector("#announcement");
   const numbers = new Intl.NumberFormat("ar-JO", {maximumFractionDigits:1});
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
-  const key = "amsik-al-khayt:fields:v2";
+  const key = "amsik-al-khayt:fields:v3";
   const ns = "http://www.w3.org/2000/svg";
   let session = restore();
   let advancing = false;
@@ -72,7 +72,7 @@
     try {
       const saved = JSON.parse(localStorage.getItem(key));
       if (saved && validOrder(saved.ids) && Array.isArray(saved.ratings) &&
-          saved.ratings.length <= items.length && saved.ratings.every(validRating) &&
+          saved.ratings.length <= items.length && saved.ratings.every((value,i) => validRating(value,saved.ids[i])) &&
           Number.isInteger(saved.index) && saved.index >= 0 && saved.index <= saved.ratings.length) return saved;
     } catch {
       // The game remains usable in browsers that restrict local storage.
@@ -151,13 +151,13 @@
     bar.setAttribute("aria-valuemin","0");
     bar.setAttribute("aria-valuemax",items.length);
     bar.setAttribute("aria-valuenow",index);
-    const completed = session.ids.slice(0,index).map(id => byId.get(id)).filter(item => !item.checkOf);
-    fields.forEach((field,i) => {
+    const completed = session.ids.slice(0,index).map(id => byId.get(id));
+    fields.forEach(field => {
       const segment = node("span","segment");
       segment.setAttribute("aria-hidden","true");
       const filled = node("i");
       const count = completed.filter(item => item.field === field.id).length;
-      filled.style.setProperty("--filled",Math.min(1,count/4)*100+"%");
+      filled.style.setProperty("--filled",count/field.activities.length*100+"%");
       filled.style.setProperty("--color",field.color);
       segment.append(filled);
       bar.append(segment);
@@ -168,23 +168,23 @@
   function quiz(backward = false) {
     const {index,ids,ratings} = session;
     const count = `${copy.activity} ${numbers.format(index+1)} من ${numbers.format(items.length)}`;
-    const milestone = copy.milestones[index];
     const screen = node("section","quiz");
     const meta = node("div","quiz-meta");
     meta.append(node("p","",count));
-    if (milestone) meta.append(node("p","milestone",milestone));
     const moving = node("div",backward ? "question move-back" : "question move-next");
     const panel = node("div","question-panel");
     const activity = byId.get(ids[index]);
     const heading = node("h1","request-heading");
-    heading.append(
+    const finalChoice = activity.id === preference.id;
+    if (finalChoice) heading.textContent = preference.text;
+    else heading.append(
       node("span","request-speaker","طلب من "+activity.speaker),
       node("span","request-input","معك: "+activity.input),
       node("span","request-task","المطلوب: "+activity.text)
     );
     heading.id = "activity-title";
     heading.setAttribute("aria-describedby","activity-prompt");
-    const prompt = node("p","question-prompt",copy.prompt);
+    const prompt = node("p","question-prompt",finalChoice ? "اختار مهمة وحدة حتى لو أكثر من مهمة عجبتك، أو اختار إنك محتار." : copy.prompt);
     prompt.id = "activity-prompt";
     const vignette = ThreadArt.scene("question",index);
     const stage = node("div","question-stage");
@@ -205,21 +205,25 @@
     });
     back.prepend(node("span","back-arrow","→"));
     back.firstChild.setAttribute("aria-hidden","true");
-    answers.forEach((text,i) => {
+    const options = finalChoice ? preference.choices : answers;
+    options.forEach((text,i) => {
       const choice = button(text,"answer",() => select(i+1,choices,back,vignette));
       choice.setAttribute("aria-pressed",String(ratings[index] === i+1));
-      const dots = node("span","answer-dots");
-      dots.setAttribute("aria-hidden","true");
-      for (let n=0;n<answers.length;n++) dots.append(node("i",n<=i ? "dot filled" : "dot"));
+      if (!finalChoice) {
+        const dots = node("span","answer-dots");
+        dots.setAttribute("aria-hidden","true");
+        for (let n=0;n<answers.length;n++) dots.append(node("i",n<=i ? "dot filled" : "dot"));
+        choice.append(dots);
+      }
       const tick = node("span","answer-check","✓");
       tick.setAttribute("aria-hidden","true");
-      choice.append(dots,tick);
+      choice.append(tick);
       choices.append(choice);
     });
     moving.append(panel,choices);
     screen.append(progress(index),meta,moving,back);
     show(screen,heading);
-    announcement.textContent = milestone ? `${count}. ${milestone}` : count;
+    announcement.textContent = count;
   }
 
   function select(value, choices, back, vignette) {
@@ -238,21 +242,8 @@
     setTimeout(() => {
       advancing = false;
       if (session.index === items.length) reveal();
-      else if (copy.milestones[session.index]) milestoneScreen();
       else quiz();
     },motionOn() ? 560 : 0);
-  }
-
-  function milestoneScreen() {
-    const part = session.index / 10;
-    const screen = node("section","milestone-screen");
-    const art = threads("milestone-threads");
-    const heading = node("h1","",copy.milestones[session.index]);
-    const description = node("p","",`${numbers.format(session.index)} من ${numbers.format(items.length)} نشاطًا خلفك. أكمل الجزء ${numbers.format(part+1)}.`);
-    const next = button(copy.continue,"button button-wine",() => quiz());
-    screen.append(art,heading,description,next);
-    show(screen,heading);
-    announcement.textContent = heading.textContent;
   }
 
   function reveal() {
@@ -436,7 +427,6 @@
     });
 
     wrap(copy.notes,982,1605,900,23,cream,"normal",31);
-    if (report.inconsistent) wrap(copy.inconsistent,982,1658,900,22,gold,"normal",28);
     line(cardUrl,982,1702,20,cream,"normal",900);
     path([[82,1740],[998,1740]],"#ad8066",2);
     line(cardInstitution,982,1802,34,gold,"bold",900);
@@ -520,7 +510,8 @@
       header.append(node("p","result-context",first.tagline+" · "+first.why));
       if (first.reasons.length) header.append(node("p","result-evidence",`${copy.reason}: ${first.reasons[0].short}.`));
     }
-    if (report.inconsistent) header.append(node("p","result-context inconsistent-note",copy.inconsistent));
+    const preferred = fields.find(field => field.id === report.preferred);
+    if (preferred) header.append(node("p","result-evidence",`المجال اللي اخترت تجرّبه بالسؤال الأخير: ${preferred.name}.`));
     const summary = node("div","result-pair");
     report.suggestions.forEach((field,i) => {
       const item = quickLink("",`field-${field.id}`,"result-ticket");
@@ -528,7 +519,7 @@
       item.style.setProperty("--ticket-tint",field.tint);
       const label = node("span","result-ticket-label",report.status ? copy.compare : i === 0 ? copy.primary : copy.secondary);
       const text = node("span","ticket-copy");
-      text.append(label,node("strong","",field.name));
+      text.append(label,node("strong","",field.name),node("span","result-ticket-label",`وظيفة تستكشفها: ${field.jobs[0]}`));
       item.append(text,ink(field));
       summary.append(item);
     });
@@ -542,7 +533,7 @@
     foot.append(node("p","muted",copy.note),button(copy.restart,"button button-outline",reset));
     screen.append(header,cards,chart(report.scores),sharing(report),foot);
     show(screen,heading);
-    announcement.textContent = report.inconsistent ? `${copy.resultLabel}. ${copy.inconsistent}` : copy.resultLabel;
+    announcement.textContent = copy.resultLabel;
   }
 
   welcome();
